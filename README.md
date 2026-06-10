@@ -48,6 +48,13 @@ MiniEAP
 
 注2：如需要链接外部库，请在 `COMMON_CFLAGS`、`COMMON_LDFLAGS`、`LIBS` 中加入合适的 `-I -L -l` 等选项。
 
+### Windows / MSYS2 UCRT64
+
+Windows 下会默认使用 `if_impl_libpcap` 模块，请安装 Npcap 作为抓包驱动。MSYS2 环境中至少需要安装 `gcc`、`make`、`libpcap` 和 `libiconv`。
+
+
+执行 `make` 即可构建。Windows 构建默认链接 `C:\Windows\System32\wpcap.dll`；若 Npcap 安装在其他位置，可通过 `make NPCAP_DLL=/path/to/wpcap.dll` 覆盖。若手动改动 `config.mk` 中的模块选择，请保留 `if_impl_libpcap`。
+
 ## 运行
 
 具体选项请参阅 `minieap -h` 的输出。这里列出必需的几个选项。
@@ -57,6 +64,8 @@ MiniEAP
 * `-n 网卡名`
 
 默认的网络帧收发模块是 `if_impl_sockraw`。如果要使用其他模块，如 `libpcap`，则必须指定 `--if-impl libpcap`。
+
+可使用 `--list-ifaces` 输出当前网络操作模块可见的网卡设备并退出。
 
 默认不使用任何数据包修改器，将只会发送单纯的标准 EAP 数据包。 **如需使用锐捷认证，则必须指定 `--module rjv3`。** 可以指定多个 `--module` 参数，程序会按参数的顺序让数据包流经这些插件。
 
