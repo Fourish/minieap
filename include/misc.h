@@ -2,8 +2,8 @@
 #define _MINIEAP_MISC_H
 
 #include "minieap_common.h"
+#include <stddef.h>
 #include <stdint.h>
-#include <sys/types.h>
 #include <getopt.h>
 
 /*

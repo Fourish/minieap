@@ -1,9 +1,15 @@
+#ifdef _WIN32
+#include "minieap_platform.h"
+#include <windows.h>
+#else
 #include <sys/file.h>
 #include <fcntl.h>
 #include <signal.h>
 #include <errno.h>
 #include <unistd.h>
+#endif
 #include <stdlib.h>
+#include <string.h>
 
 #include "minieap_common.h"
 #include "logging.h"
@@ -12,6 +18,160 @@
 
 #define PID_STRING_BUFFER_SIZE 12
 #define PID_FILE_NONE "none"
+
+#ifdef _WIN32
+static HANDLE pid_lock_handle = NULL; // NULL = uninitialized, INVALID_HANDLE_VALUE = disabled
+static OVERLAPPED pid_lock_overlap;
+static char pid_lock_path[MAX_PATH] = {0};
+
+RESULT pid_lock_init(const char* pidfile) {
+    if (pidfile == NULL) {
+        return FAILURE;
+    }
+
+    if (strcmp(pidfile, PID_FILE_NONE) == 0) {
+        PR_WARN("PID 检查已禁用，请确保一个接口上只有一个认证进程")
+        pid_lock_handle = INVALID_HANDLE_VALUE;
+        return SUCCESS;
+    }
+
+    strncpy(pid_lock_path, pidfile, sizeof(pid_lock_path) - 1);
+    pid_lock_handle = CreateFileA(pidfile, GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ,
+                                  NULL, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (pid_lock_handle == INVALID_HANDLE_VALUE) {
+        PR_ERR("无法打开 PID 文件，Windows 错误码：%lu", GetLastError());
+        pid_lock_handle = NULL;
+        return FAILURE;
+    }
+
+    memset(&pid_lock_overlap, 0, sizeof(pid_lock_overlap));
+    return SUCCESS;
+}
+
+static int pid_lock_read_pid() {
+    char readbuf[PID_STRING_BUFFER_SIZE] = {0};
+    DWORD bytes_read = 0;
+
+    SetFilePointer(pid_lock_handle, 0, NULL, FILE_BEGIN);
+    if (!ReadFile(pid_lock_handle, readbuf, sizeof(readbuf) - 1, &bytes_read, NULL) || bytes_read == 0) {
+        return 0;
+    }
+    return atoi(readbuf);
+}
+
+static RESULT pid_lock_terminate_pid(int pid) {
+    HANDLE process = OpenProcess(PROCESS_TERMINATE, FALSE, (DWORD)pid);
+    if (process == NULL) {
+        PR_ERR("无法打开旧 MiniEAP 进程，PID=%d，Windows 错误码：%lu", pid, GetLastError());
+        return FAILURE;
+    }
+
+    BOOL ok = TerminateProcess(process, 1);
+    CloseHandle(process);
+    return ok ? SUCCESS : FAILURE;
+}
+
+static RESULT pid_lock_handle_multiple_instance() {
+    int pid = pid_lock_read_pid();
+    if (pid == 0) {
+        PR_ERR("已有另一个 MiniEAP 进程正在运行但 PID 未知，请手动结束其他 MiniEAP 进程");
+        return FAILURE;
+    }
+
+    switch (get_program_config()->kill_type) {
+        case KILL_NONE:
+            PR_ERR("已有另一个 MiniEAP 进程正在运行，PID 为 %d", pid);
+            return FAILURE;
+        case KILL_ONLY:
+            PR_ERR("已有另一个 MiniEAP 进程正在运行，PID 为 %d，即将终止并退出……", pid);
+            pid_lock_terminate_pid(pid);
+            return FAILURE;
+        case KILL_AND_START:
+            PR_WARN("已有另一个 MiniEAP 进程正在运行，PID 为 %d，将在终止后继续……", pid);
+            return pid_lock_terminate_pid(pid);
+        default:
+            PR_ERR("-k 参数未知");
+            return FAILURE;
+    }
+}
+
+static RESULT pid_lock_try_lock() {
+    memset(&pid_lock_overlap, 0, sizeof(pid_lock_overlap));
+    if (LockFileEx(pid_lock_handle, LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY,
+                   0, MAXDWORD, MAXDWORD, &pid_lock_overlap)) {
+        return SUCCESS;
+    }
+    return FAILURE;
+}
+
+RESULT pid_lock_save_pid() {
+    if (pid_lock_handle == NULL) {
+        PR_WARN("PID 文件尚未初始化");
+        return FAILURE;
+    } else if (pid_lock_handle == INVALID_HANDLE_VALUE) {
+        return SUCCESS;
+    }
+
+    char writebuf[PID_STRING_BUFFER_SIZE];
+    DWORD bytes_written = 0;
+
+    my_itoa((int)GetCurrentProcessId(), writebuf, 10);
+
+    SetFilePointer(pid_lock_handle, 0, NULL, FILE_BEGIN);
+    SetEndOfFile(pid_lock_handle);
+    if (!WriteFile(pid_lock_handle, writebuf, strnlen(writebuf, PID_STRING_BUFFER_SIZE),
+                   &bytes_written, NULL)) {
+        PR_ERR("无法将 PID 保存到 PID 文件，Windows 错误码：%lu", GetLastError());
+        return FAILURE;
+    }
+
+    return SUCCESS;
+}
+
+RESULT pid_lock_lock() {
+    if (pid_lock_handle == NULL) {
+        PR_WARN("PID 文件尚未初始化");
+        return FAILURE;
+    } else if (pid_lock_handle == INVALID_HANDLE_VALUE) {
+        return SUCCESS;
+    }
+
+    if (!IS_FAIL(pid_lock_try_lock())) {
+        return SUCCESS;
+    }
+
+    if (GetLastError() != ERROR_LOCK_VIOLATION) {
+        PR_ERR("无法对 PID 文件加锁，Windows 错误码：%lu", GetLastError());
+        return FAILURE;
+    }
+
+    if (IS_FAIL(pid_lock_handle_multiple_instance())) {
+        CloseHandle(pid_lock_handle);
+        pid_lock_handle = NULL;
+        return FAILURE;
+    }
+
+    Sleep(500);
+    return pid_lock_try_lock();
+}
+
+RESULT pid_lock_destroy() {
+    if (pid_lock_handle == NULL || pid_lock_handle == INVALID_HANDLE_VALUE) {
+        return SUCCESS;
+    }
+
+    UnlockFileEx(pid_lock_handle, 0, MAXDWORD, MAXDWORD, &pid_lock_overlap);
+    CloseHandle(pid_lock_handle);
+    pid_lock_handle = NULL;
+
+    if (pid_lock_path[0] != 0 && !DeleteFileA(pid_lock_path)) {
+        PR_WARN("无法删除 PID 文件");
+    }
+
+    return SUCCESS;
+}
+
+#else
 
 static int pid_lock_fd = 0; // 0 = uninitialized, -1 = disabled
 
@@ -121,3 +281,5 @@ RESULT pid_lock_destroy() {
     }
     return SUCCESS;
 }
+
+#endif

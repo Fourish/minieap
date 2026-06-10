@@ -2,8 +2,10 @@
 #include <ctype.h>
 #include <stdint.h>
 #include <string.h>
+#ifndef _WIN32
 #include <unistd.h>
 #include <sys/types.h>
+#endif
 #include <getopt.h>
 
 #include "linkedlist.h"
@@ -119,6 +121,10 @@ void pr_info_gbk(char* in, size_t inlen) {
 }
 
 RESULT go_background() {
+#ifdef _WIN32
+    PR_WARN("Windows 下暂不支持以 POSIX daemon 方式转入后台");
+    return FAILURE;
+#else
     pid_t pid;
 
     pid = fork();
@@ -130,6 +136,7 @@ RESULT go_background() {
    if (setsid() < 0)
       return FAILURE;
    return SUCCESS;
+#endif
 }
 
 char** strarraydup(int count, char* array[]) {

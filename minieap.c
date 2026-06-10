@@ -8,10 +8,10 @@
 #include "misc.h"
 #include "conf_parser.h"
 #include "pid_lock.h"
+#include "minieap_platform.h"
 
 #include <stdlib.h>
 #include <errno.h>
-#include <arpa/inet.h>
 #include <signal.h>
 #include <time.h>
 
@@ -20,6 +20,30 @@
 #else
 #define ETH_P_PAE 0x888e
 #endif
+
+static int platform_initialized = FALSE;
+
+static RESULT platform_init() {
+#ifdef _WIN32
+    WSADATA wsa_data;
+    int ret = WSAStartup(MAKEWORD(2, 2), &wsa_data);
+    if (ret != 0) {
+        PR_ERR("Winsock 初始化失败：%d", ret);
+        return FAILURE;
+    }
+#endif
+    platform_initialized = TRUE;
+    return SUCCESS;
+}
+
+static void platform_destroy() {
+#ifdef _WIN32
+    if (platform_initialized) {
+        WSACleanup();
+    }
+#endif
+    platform_initialized = FALSE;
+}
 
 /*
  * Initialize the settings.
@@ -84,6 +108,10 @@ static int init_cfg(int argc, char* argv[]) {
     /* Temporaory logs */
     set_log_destination(LOG_TO_CONSOLE);
     start_log();
+
+    if (IS_FAIL(platform_init())) {
+        return FAILURE;
+    }
 
     init_if_impl_list();
     init_packet_plugin_list();
@@ -171,6 +199,7 @@ static void exit_handler() {
     sched_alarm_destroy();
     pid_lock_destroy();
     free_config();
+    platform_destroy();
     PR_INFO("MiniEAP 已退出");
     close_log();
 }
@@ -185,7 +214,9 @@ static void signal_handler(int signal) {
 int main(int argc, char* argv[]) {
     srand(time(0));
     atexit(exit_handler);
+#ifdef SIGHUP
 	signal(SIGHUP, signal_handler);
+#endif
 	signal(SIGINT, signal_handler);
 	signal(SIGTERM, signal_handler);
 

@@ -14,16 +14,18 @@
 #include "sched_alarm.h"
 #include "rjcrc16.h"
 #include "rjencode.h"
+#include "minieap_platform.h"
 
 #include <stdlib.h>
 #include <stdint.h>
 #include <string.h>
-#include <netinet/in.h>
-#include <sys/ioctl.h>
 #include <stdio.h>
 #include <fcntl.h>
 #include <stdlib.h>
-#include <arpa/inet.h>
+
+#ifndef _WIN32
+#include <sys/ioctl.h>
+#endif
 
 #ifdef __linux__
 #include <linux/hdreg.h>

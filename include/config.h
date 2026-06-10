@@ -4,8 +4,7 @@
 #include "minieap_common.h"
 #include "linkedlist.h"
 #include "if_impl.h"
-
-#include <net/if.h>
+#include "minieap_platform.h"
 
 #define USERNAME_MAX_LEN 64
 #define PASSWORD_MAX_LEN 64
@@ -66,7 +65,11 @@ typedef struct _prog_config {
      * "none" to disable.
      */
     char* pidfile;
+#ifdef _WIN32
+    #define DEFAULT_PIDFILE "minieap.pid"
+#else
     #define DEFAULT_PIDFILE "/var/run/minieap.pid"
+#endif
 
     /*
      * Config file path
@@ -74,7 +77,11 @@ typedef struct _prog_config {
      * but cmdline opts may override it.
      */
     char* conffile;
+#ifdef _WIN32
+    #define DEFAULT_CONFFILE "minieap.conf"
+#else
     #define DEFAULT_CONFFILE "/etc/minieap.conf"
+#endif
 
     /*
      * Config file path
@@ -82,7 +89,11 @@ typedef struct _prog_config {
      * but cmdline opts may override it.
      */
     char* logfile;
+#ifdef _WIN32
+    #define DEFAULT_LOGFILE "minieap.log"
+#else
     #define DEFAULT_LOGFILE "/var/log/minieap.log"
+#endif
 
     /*
      * Selected interface implementation: how to drive network adapters?

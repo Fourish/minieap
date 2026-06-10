@@ -31,7 +31,7 @@ void free_ip_list(LIST_ELEMENT** list);
 IP_ADDR* find_ip_with_family(LIST_ELEMENT* list, short family);
 
 /*
- * Obtain a list of DNS servers in /etc/resolv.conf
+ * Obtain a list of DNS servers from the platform network configuration.
  *
  * Remember to free the list after usage.
  *

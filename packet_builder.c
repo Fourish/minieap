@@ -7,13 +7,13 @@
  * See include/packet_builder.h for details.
  */
 #include <stdlib.h>
-#include <arpa/inet.h>
 
 #include "packet_builder.h"
 #include "eth_frame.h"
 #include "logging.h"
 #include "misc.h"
 #include "md5.h"
+#include "minieap_platform.h"
 
 typedef struct _packet_builder_priv {
     FRAME_HEADER frame_header;

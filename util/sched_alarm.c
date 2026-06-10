@@ -5,9 +5,199 @@
 #include "sched_alarm.h"
 
 #include <limits.h>
+#ifdef _WIN32
+#include <windows.h>
+#else
 #include <unistd.h>
 #include <signal.h>
+#endif
 #include <stdlib.h>
+
+#ifdef _WIN32
+typedef struct _alarm_event {
+    ULONGLONG due_time;
+    int id;
+    void (*func)(void*);
+    void* user;
+} ALARM_EVENT;
+
+static LIST_ELEMENT* g_alarm_list = NULL;
+static CRITICAL_SECTION g_alarm_lock;
+static HANDLE g_alarm_wakeup = NULL;
+static HANDLE g_alarm_thread = NULL;
+static int g_last_id = 0;
+static int g_alarm_shutdown = FALSE;
+static int g_alarm_initialized = FALSE;
+
+static DWORD get_next_timeout_locked() {
+    ULONGLONG now = GetTickCount64();
+    ULONGLONG min_due = ULLONG_MAX;
+
+    for (LIST_ELEMENT* curr = g_alarm_list; curr != NULL; curr = curr->next) {
+        ALARM_EVENT* event = (ALARM_EVENT*)curr->content;
+        if (event->due_time < min_due) {
+            min_due = event->due_time;
+        }
+    }
+
+    if (min_due == ULLONG_MAX) {
+        return INFINITE;
+    }
+    if (min_due <= now) {
+        return 0;
+    }
+
+    ULONGLONG timeout = min_due - now;
+    return timeout > (INFINITE - 1) ? (INFINITE - 1) : (DWORD)timeout;
+}
+
+static LIST_ELEMENT* take_due_events_locked() {
+    ULONGLONG now = GetTickCount64();
+    LIST_ELEMENT* due = NULL;
+    LIST_ELEMENT** curr = &g_alarm_list;
+
+    while (*curr != NULL) {
+        LIST_ELEMENT* node = *curr;
+        ALARM_EVENT* event = (ALARM_EVENT*)node->content;
+        if (event->due_time <= now) {
+            *curr = node->next;
+            node->next = due;
+            due = node;
+        } else {
+            curr = &node->next;
+        }
+    }
+
+    return due;
+}
+
+static void fire_due_events(LIST_ELEMENT* due) {
+    while (due != NULL) {
+        LIST_ELEMENT* node = due;
+        ALARM_EVENT* event = (ALARM_EVENT*)node->content;
+        due = due->next;
+
+        event->func(event->user);
+        free(event);
+        free(node);
+    }
+}
+
+static DWORD WINAPI alarm_thread_main(LPVOID unused) {
+    (void)unused;
+
+    while (TRUE) {
+        EnterCriticalSection(&g_alarm_lock);
+        if (g_alarm_shutdown) {
+            LeaveCriticalSection(&g_alarm_lock);
+            break;
+        }
+        DWORD timeout = get_next_timeout_locked();
+        LeaveCriticalSection(&g_alarm_lock);
+
+        DWORD wait_result = WaitForSingleObject(g_alarm_wakeup, timeout);
+        if (wait_result == WAIT_OBJECT_0) {
+            continue;
+        }
+
+        EnterCriticalSection(&g_alarm_lock);
+        LIST_ELEMENT* due = take_due_events_locked();
+        LeaveCriticalSection(&g_alarm_lock);
+
+        fire_due_events(due);
+    }
+
+    return 0;
+}
+
+RESULT sched_alarm_init() {
+    if (g_alarm_initialized) {
+        return SUCCESS;
+    }
+
+    InitializeCriticalSection(&g_alarm_lock);
+    g_alarm_wakeup = CreateEvent(NULL, FALSE, FALSE, NULL);
+    if (g_alarm_wakeup == NULL) {
+        DeleteCriticalSection(&g_alarm_lock);
+        PR_ERR("Windows 定时器事件创建失败");
+        return FAILURE;
+    }
+
+    g_alarm_shutdown = FALSE;
+    g_alarm_thread = CreateThread(NULL, 0, alarm_thread_main, NULL, 0, NULL);
+    if (g_alarm_thread == NULL) {
+        CloseHandle(g_alarm_wakeup);
+        DeleteCriticalSection(&g_alarm_lock);
+        PR_ERR("Windows 定时器线程创建失败");
+        return FAILURE;
+    }
+
+    g_alarm_initialized = TRUE;
+    return SUCCESS;
+}
+
+void sched_alarm_destroy() {
+    if (!g_alarm_initialized) {
+        return;
+    }
+
+    EnterCriticalSection(&g_alarm_lock);
+    g_alarm_shutdown = TRUE;
+    SetEvent(g_alarm_wakeup);
+    LeaveCriticalSection(&g_alarm_lock);
+
+    WaitForSingleObject(g_alarm_thread, INFINITE);
+    CloseHandle(g_alarm_thread);
+    CloseHandle(g_alarm_wakeup);
+
+    list_destroy(&g_alarm_list, TRUE);
+    DeleteCriticalSection(&g_alarm_lock);
+
+    g_alarm_thread = NULL;
+    g_alarm_wakeup = NULL;
+    g_alarm_initialized = FALSE;
+}
+
+static int alarm_event_id_node_cmpfunc(void* id, void* node) {
+    return (*(int*)id == ((ALARM_EVENT*)node)->id) ? 0 : 1;
+}
+
+void unschedule_alarm(int id) {
+    if (!g_alarm_initialized) {
+        return;
+    }
+
+    EnterCriticalSection(&g_alarm_lock);
+    remove_data(&g_alarm_list, &id, alarm_event_id_node_cmpfunc, TRUE);
+    SetEvent(g_alarm_wakeup);
+    LeaveCriticalSection(&g_alarm_lock);
+}
+
+int schedule_alarm(int secs, void (*func)(void*), void* user) {
+    if (!g_alarm_initialized && IS_FAIL(sched_alarm_init())) {
+        return -1;
+    }
+
+    ALARM_EVENT* event = (ALARM_EVENT*)malloc(sizeof(ALARM_EVENT));
+    if (event == NULL) {
+        PR_ERR("无法为 Windows 闹钟事件分配内存");
+        return -1;
+    }
+
+    EnterCriticalSection(&g_alarm_lock);
+    event->id = ++g_last_id;
+    event->due_time = GetTickCount64() + (ULONGLONG)secs * 1000;
+    event->func = func;
+    event->user = user;
+    insert_data(&g_alarm_list, event);
+    SetEvent(g_alarm_wakeup);
+    int id = event->id;
+    LeaveCriticalSection(&g_alarm_lock);
+
+    return id;
+}
+
+#else
 
 typedef struct _alarm_event {
     int remaining;
@@ -187,3 +377,5 @@ int schedule_alarm(int secs, void (*func)(void*), void* user) {
     }
     return _event->id;
 }
+
+#endif
