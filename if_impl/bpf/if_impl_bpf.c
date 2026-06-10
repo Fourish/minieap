@@ -160,6 +160,37 @@ void bpf_set_frame_handler(struct _if_impl* this, void (*handler)(ETH_EAP_FRAME*
     PRIV->handler = handler;
 }
 
+RESULT bpf_list_devices(struct _if_impl* this) {
+    struct if_nameindex* ifaces = NULL;
+    struct if_nameindex* iface = NULL;
+    int count = 0;
+
+    (void)this;
+
+    ifaces = if_nameindex();
+    if (ifaces == NULL) {
+        PR_ERRNO("网卡列表获取失败");
+        return FAILURE;
+    }
+
+    PR_RAW("当前可用网卡设备：\n\n");
+    for (iface = ifaces; iface->if_name != NULL; iface++) {
+        count++;
+        PR_RAW("    %s", iface->if_name);
+        if (iface->if_index != 0) {
+            PR_RAW(" (index %u)", iface->if_index);
+        }
+        PR_RAW("\n");
+    }
+
+    if (count == 0) {
+        PR_RAW("    未找到可用设备\n");
+    }
+
+    if_freenameindex(ifaces);
+    return SUCCESS;
+}
+
 void bpf_destroy(IF_IMPL* this) {
     if (PRIV->bpffd > 0)
         close(PRIV->bpffd);
@@ -193,6 +224,7 @@ IF_IMPL* bpf_new() {
     this->stop_capture = bpf_stop_capture;
     this->send_frame = bpf_send_frame;
     this->set_frame_handler = bpf_set_frame_handler;
+    this->list_devices = bpf_list_devices;
     this->name = "bpf";
     this->description = "采用 BPF (Berkeley Packet Filter) 进行通信的轻量网络接口模块";
     return this;

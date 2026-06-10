@@ -3,9 +3,13 @@
  */
 
 #include <getopt.h>
+#ifdef _WIN32
+#include <process.h>
+#else
 #include <unistd.h>
+#endif
 #include <stdlib.h>
-#include <net/if.h>
+#include <stdio.h>
 
 #include "config.h"
 #include "logging.h"
@@ -13,6 +17,7 @@
 #include "if_impl.h"
 #include "packet_plugin.h"
 #include "conf_parser.h"
+#include "minieap_platform.h"
 
 static EAP_CONFIG g_eap_config;
 static PROXY_CONFIG g_proxy_config;
@@ -106,6 +111,7 @@ static void print_cmdline_help() {
         "\t--pid-file <...>\tPID 文件路径，设为none可禁用 [默认" DEFAULT_PIDFILE "]\n"
         "\t--conf-file <...>\t配置文件路径 [默认" DEFAULT_CONFFILE "]\n"
         "\t--if-impl <...>\t\t选择此网络操作模块，仅允许选择一次 [默认为第一个可用的模块]\n"
+        "\t--list-ifaces\t\t列出当前网络操作模块可用的网卡设备并退出\n"
         "\t--pkt-plugin <...>\t启用此名称的数据包修改器，可启用多次、多个 [默认无]\n"
         "\t--module <...>\t\t同上\n"
             "\t\t\t\t当命令行选项中存在 --module 或 --pkt-plugin 时，配置文件中的所有 module= 行都将被忽略\n"
@@ -116,7 +122,22 @@ static void print_cmdline_help() {
 
     PR_RAW("\n\033[1m注意：选项与参数之间必须用空格分开！\033[0m\n");
 
+    fflush(NULL);
     _exit(EXIT_SUCCESS);
+}
+
+static void print_ifaces_and_exit() {
+    RESULT result;
+
+    if (IS_FAIL(select_if_impl(g_prog_config.if_impl))) {
+        PR_ERR("网络驱动插件启用失败，请检查插件名称是否拼写正确");
+        fflush(NULL);
+        _exit(EXIT_FAILURE);
+    }
+
+    result = list_if_impl_devices();
+    fflush(NULL);
+    _exit(IS_FAIL(result) ? EXIT_FAILURE : EXIT_SUCCESS);
 }
 
 static void parse_one_opt(const char* option, const char* argument) {
@@ -139,6 +160,8 @@ static void parse_one_opt(const char* option, const char* argument) {
         insert_data(&g_prog_config.packet_plugin_list, (void*)argument);
     } else if (ISOPT("if-impl")) {
         COPY_N_ARG_TO(g_prog_config.if_impl, IFNAMSIZ);
+    } else if (ISOPT("list-ifaces")) {
+        print_ifaces_and_exit(); /* 调用本函数将退出程序 */
     } else if (ISOPT("save")) {
         g_prog_config.save_now = 1;
     } else if (ISOPT("help")) {
@@ -192,6 +215,7 @@ RESULT parse_cmdline_opts(int argc, char* argv[]) {
 	    { "max-retries", required_argument, NULL, 0},
 	    { "pid-file", required_argument, NULL, 0},
 	    { "if-impl", required_argument, NULL, 0},
+	    { "list-ifaces", no_argument, NULL, 0},
 	    { "pkt-plugin", required_argument, NULL, 0},
 	    { "module", required_argument, NULL, 0},
 	    { "log-file", required_argument, NULL, 0},

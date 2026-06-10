@@ -154,6 +154,37 @@ void sockraw_set_frame_handler(struct _if_impl* this, void (*handler)(ETH_EAP_FR
     PRIV->handler = handler;
 }
 
+RESULT sockraw_list_devices(struct _if_impl* this) {
+    struct if_nameindex* ifaces = NULL;
+    struct if_nameindex* iface = NULL;
+    int count = 0;
+
+    (void)this;
+
+    ifaces = if_nameindex();
+    if (ifaces == NULL) {
+        PR_ERRNO("网卡列表获取失败");
+        return FAILURE;
+    }
+
+    PR_RAW("当前可用网卡设备：\n\n");
+    for (iface = ifaces; iface->if_name != NULL; iface++) {
+        count++;
+        PR_RAW("    %s", iface->if_name);
+        if (iface->if_index != 0) {
+            PR_RAW(" (index %u)", iface->if_index);
+        }
+        PR_RAW("\n");
+    }
+
+    if (count == 0) {
+        PR_RAW("    未找到可用设备\n");
+    }
+
+    if_freenameindex(ifaces);
+    return SUCCESS;
+}
+
 void sockraw_destroy(IF_IMPL* this) {
     if (PRIV->sockfd > 0)
         close(PRIV->sockfd);
@@ -187,6 +218,7 @@ IF_IMPL* sockraw_new() {
     this->stop_capture = sockraw_stop_capture;
     this->send_frame = sockraw_send_frame;
     this->set_frame_handler = sockraw_set_frame_handler;
+    this->list_devices = sockraw_list_devices;
     this->name = "sockraw";
     this->description = "采用RAW Socket进行通信的轻量网络接口模块";
     return this;
