@@ -19,4 +19,6 @@ typedef enum _function_result {
 #define TRUE 1
 #define FALSE 0
 
+void minieap_exit(int status);
+
 #endif

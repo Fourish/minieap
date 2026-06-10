@@ -25,6 +25,7 @@ static LIST_ELEMENT* g_alarm_list = NULL;
 static CRITICAL_SECTION g_alarm_lock;
 static HANDLE g_alarm_wakeup = NULL;
 static HANDLE g_alarm_thread = NULL;
+static DWORD g_alarm_thread_id = 0;
 static int g_last_id = 0;
 static int g_alarm_shutdown = FALSE;
 static int g_alarm_initialized = FALSE;
@@ -124,7 +125,7 @@ RESULT sched_alarm_init() {
     }
 
     g_alarm_shutdown = FALSE;
-    g_alarm_thread = CreateThread(NULL, 0, alarm_thread_main, NULL, 0, NULL);
+    g_alarm_thread = CreateThread(NULL, 0, alarm_thread_main, NULL, 0, &g_alarm_thread_id);
     if (g_alarm_thread == NULL) {
         CloseHandle(g_alarm_wakeup);
         DeleteCriticalSection(&g_alarm_lock);
@@ -146,7 +147,9 @@ void sched_alarm_destroy() {
     SetEvent(g_alarm_wakeup);
     LeaveCriticalSection(&g_alarm_lock);
 
-    WaitForSingleObject(g_alarm_thread, INFINITE);
+    if (GetCurrentThreadId() != g_alarm_thread_id) {
+        WaitForSingleObject(g_alarm_thread, INFINITE);
+    }
     CloseHandle(g_alarm_thread);
     CloseHandle(g_alarm_wakeup);
 
@@ -154,6 +157,7 @@ void sched_alarm_destroy() {
     DeleteCriticalSection(&g_alarm_lock);
 
     g_alarm_thread = NULL;
+    g_alarm_thread_id = 0;
     g_alarm_wakeup = NULL;
     g_alarm_initialized = FALSE;
 }

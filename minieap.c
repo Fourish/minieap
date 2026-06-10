@@ -15,6 +15,10 @@
 #include <signal.h>
 #include <time.h>
 
+#ifdef _WIN32
+#include <windows.h>
+#endif
+
 #ifdef __linux__
 #include <linux/if_ether.h>
 #else
@@ -22,6 +26,15 @@
 #endif
 
 static int platform_initialized = FALSE;
+static int g_exit_status = EXIT_SUCCESS;
+#ifdef _WIN32
+static DWORD g_main_thread_id = 0;
+#endif
+
+void minieap_exit(int status) {
+    g_exit_status = status;
+    exit(status);
+}
 
 static RESULT platform_init() {
 #ifdef _WIN32
@@ -192,26 +205,43 @@ static void apply_log_daemon_params() {
     start_log();
 }
 
+static void stop_if_capture() {
+    IF_IMPL* if_impl = get_if_impl();
+    if (if_impl != NULL && if_impl->stop_capture != NULL) {
+        if_impl->stop_capture(if_impl);
+    }
+}
+
 static void exit_handler() {
-    free_if_impl();
-    packet_plugin_destroy();
-    eap_state_machine_destroy();
+    stop_if_capture();
     sched_alarm_destroy();
+    eap_state_machine_destroy();
+    packet_plugin_destroy();
+    free_if_impl();
     pid_lock_destroy();
     free_config();
     platform_destroy();
     PR_INFO("MiniEAP 已退出");
     close_log();
+#ifdef _WIN32
+    if (g_main_thread_id != 0 && GetCurrentThreadId() != g_main_thread_id) {
+        ExitProcess((UINT)g_exit_status);
+    }
+#endif
 }
 
 static void signal_handler(int signal) {
-    exit(0);
+    (void)signal;
+    minieap_exit(EXIT_SUCCESS);
 }
 
 /*
  * Detailed errors are printed where they happen, not here ...
  */
 int main(int argc, char* argv[]) {
+#ifdef _WIN32
+    g_main_thread_id = GetCurrentThreadId();
+#endif
     srand(time(0));
     atexit(exit_handler);
 #ifdef SIGHUP

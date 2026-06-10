@@ -208,13 +208,13 @@ static RESULT state_mach_process_failure(ETH_EAP_FRAME* frame) {
             schedule_alarm(1, restart_auth, NULL);
         } else {
             PR_ERR("认证掉线，正在退出……");
-            exit(EXIT_FAILURE);
+            minieap_exit(EXIT_FAILURE);
         }
     } else {
         /* Fail during auth */
         if (++PRIV->fail_count == _cfg->max_failures) {
             PR_ERR("认证失败 %d 次，已达到指定次数，正在退出……", PRIV->fail_count);
-            exit(EXIT_FAILURE);
+            minieap_exit(EXIT_FAILURE);
         } else {
             PR_WARN("认证失败 %d 次，将在 %d 秒或服务器请求后重试……", PRIV->fail_count, _cfg->wait_after_fail_secs);
             schedule_alarm(_cfg->wait_after_fail_secs, restart_auth, NULL);
@@ -348,7 +348,7 @@ RESULT switch_to_state(EAP_STATE state, ETH_EAP_FRAME* frame) {
         PRIV->state_last_count++;
         if (PRIV->state_last_count == _cfg->max_retries) {
             PR_ERR("在 %d 状态已经停留了 %d 次，达到指定次数，正在退出……", PRIV->state, _cfg->max_retries);
-            exit(EXIT_FAILURE);
+            minieap_exit(EXIT_FAILURE);
         }
     } else {
         /*
@@ -363,7 +363,7 @@ RESULT switch_to_state(EAP_STATE state, ETH_EAP_FRAME* frame) {
     for (i = 0; i < sizeof(g_transition_table) / sizeof(STATE_TRANSITION); ++i) {
         if (state == g_transition_table[i].state) {
             if (IS_FAIL(g_transition_table[i].trans_func(frame))) {
-                exit(EXIT_FAILURE);
+                minieap_exit(EXIT_FAILURE);
             } else {
                 PRIV->state = state;
             }
