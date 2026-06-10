@@ -1,19 +1,15 @@
 include config.mk
+include platform.mk
 
 #### Populate [C|LD]FLAGS ####
-COMMON_CFLAGS := $(CUSTOM_CFLAGS) $(CFLAGS) -Wall -Wpedantic -D_GNU_SOURCE
-COMMON_LDFLAGS := $(CUSTOM_LDFLAGS) $(LDFLAGS)
-LIBS += $(CUSTOM_LIBS)
-
-# You are not cross-compiling for macOS on Linux, I guess?
-ifeq ($(shell uname -s),Linux)
-COMMON_LDFLAGS += -T minieap_init_func.lds
-endif
+COMMON_CFLAGS := $(CUSTOM_CFLAGS) $(CFLAGS) $(PLATFORM_CFLAGS) -Wall -Wpedantic -D_GNU_SOURCE
+COMMON_LDFLAGS := $(CUSTOM_LDFLAGS) $(LDFLAGS) $(PLATFORM_LDFLAGS)
+LIBS += $(CUSTOM_LIBS) $(PLATFORM_LIBS)
 
 ifeq ($(ENABLE_ICONV),true)
 COMMON_CFLAGS += -DENABLE_ICONV
 ifeq ($(LIBICONV_STANDALONE),true)
-COMMON_LDFLAGS += -liconv
+LIBS += -liconv
 endif
 endif
 
@@ -40,11 +36,17 @@ COMMON_MODULES := \
 
 BUILD_MODULES := $(PLUGIN_MODULES) $(COMMON_MODULES)
 
+define module-def
+-DMINIEAP_HAVE_$(shell printf '%s' '$(1)' | tr '[:lower:]' '[:upper:]')
+endef
+
+COMMON_CFLAGS += $(foreach module,$(BUILD_MODULES),$(call module-def,$(module)))
+
 minieap: $(BUILD_MODULES)
 	$(CC) -o minieap \
         $(COMMON_LDFLAGS) \
-        $(foreach objs,$(addsuffix _LDFLAGS,$(BUILD_MODULES)),$($(objs))) \
         $(foreach objs,$(addsuffix _PRIV_OBJS,$(BUILD_MODULES)),$($(objs))) \
+        $(foreach objs,$(addsuffix _LDFLAGS,$(BUILD_MODULES)),$($(objs))) \
         $(LIBS)
 
 .PHONY: clean

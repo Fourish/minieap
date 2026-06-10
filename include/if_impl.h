@@ -22,7 +22,9 @@
 
 #define FRAME_BUF_SIZE 1512
 
-#ifdef __linux__
+#if defined(_WIN32)
+#define IF_IMPL_INIT(func)
+#elif defined(__linux__)
 #define IF_IMPL_INIT(func) __define_in_section(func, ".ifimplinit")
 #else
 #define IF_IMPL_INIT(func) __define_in_section(func, "__DATA,__ifimplinit")
@@ -102,6 +104,12 @@ typedef struct _if_impl {
     void (*set_frame_handler)(struct _if_impl* this, void (*handler)(ETH_EAP_FRAME* frame));
 
     /*
+     * Print devices visible to this implementation.
+     * This is optional. The manager will report unsupported if it is NULL.
+     */
+    RESULT (*list_devices)(struct _if_impl* this);
+
+    /*
      * Implementation name, to be shown and selected by user
      */
     char* name;
@@ -130,6 +138,11 @@ int init_if_impl_list();
  * Called when `--help` presents
  */
 void print_if_impl_list();
+
+/*
+ * Print devices visible to the selected implementation.
+ */
+RESULT list_if_impl_devices();
 
 /*
  * Select one implementation with given name for usage.

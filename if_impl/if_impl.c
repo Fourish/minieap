@@ -7,10 +7,29 @@
 static LIST_ELEMENT* g_if_impl_list;
 static IF_IMPL* g_selected_impl;
 
+#ifdef MINIEAP_HAVE_IF_IMPL_SOCKRAW
 IF_IMPL* sockraw_new();
+#endif
+#ifdef MINIEAP_HAVE_IF_IMPL_LIBPCAP
 IF_IMPL* libpcap_new();
+#endif
+
+static void register_if_impl(IF_IMPL* impl, int* count) {
+    if (impl == NULL) {
+        return;
+    }
+    insert_data(&g_if_impl_list, impl);
+    (*count)++;
+}
 
 int init_if_impl_list() {
+#ifdef _WIN32
+    int i = 0;
+#ifdef MINIEAP_HAVE_IF_IMPL_LIBPCAP
+    register_if_impl(libpcap_new(), &i);
+#endif
+    return i;
+#else
 #ifdef __linux__
     extern IF_IMPL* (*__IF_IMPL_LIST_START__)();
     extern IF_IMPL* (*__IF_IMPL_LIST_END__)(); // They are just location markers, do not care about their content
@@ -24,6 +43,7 @@ int init_if_impl_list() {
         insert_data(&g_if_impl_list, (*func)());
     }
     return i;
+#endif
 }
 
 void print_if_impl_single(void* vimpl, void* unused) {
@@ -34,6 +54,20 @@ void print_if_impl_single(void* vimpl, void* unused) {
 void print_if_impl_list() {
     PR_RAW("\n以下是可用的网络操作模块：\n\n");
     list_traverse(g_if_impl_list, print_if_impl_single, NULL);
+}
+
+RESULT list_if_impl_devices() {
+    if (g_selected_impl == NULL) {
+        PR_ERR("网络操作模块尚未启用");
+        return FAILURE;
+    }
+
+    if (g_selected_impl->list_devices == NULL) {
+        PR_ERR("%s 网络操作模块不支持列出网卡设备", g_selected_impl->name);
+        return FAILURE;
+    }
+
+    return g_selected_impl->list_devices(g_selected_impl);
 }
 
 /*

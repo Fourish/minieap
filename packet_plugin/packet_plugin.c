@@ -15,7 +15,32 @@ static LIST_ELEMENT* g_packet_plugin_list;
 /* We need to specify the order of plugins */
 static LIST_ELEMENT* g_active_packet_plugin_list;
 
+#ifdef MINIEAP_HAVE_PACKET_PLUGIN_PRINTER
+PACKET_PLUGIN* packet_plugin_printer_new();
+#endif
+#ifdef MINIEAP_HAVE_PACKET_PLUGIN_RJV3
+PACKET_PLUGIN* packet_plugin_rjv3_new();
+#endif
+
+static void register_packet_plugin(PACKET_PLUGIN* plugin, int* count) {
+    if (plugin == NULL) {
+        return;
+    }
+    insert_data(&g_packet_plugin_list, plugin);
+    (*count)++;
+}
+
 int init_packet_plugin_list() {
+#ifdef _WIN32
+    int i = 0;
+#ifdef MINIEAP_HAVE_PACKET_PLUGIN_PRINTER
+    register_packet_plugin(packet_plugin_printer_new(), &i);
+#endif
+#ifdef MINIEAP_HAVE_PACKET_PLUGIN_RJV3
+    register_packet_plugin(packet_plugin_rjv3_new(), &i);
+#endif
+    return i;
+#else
 #ifdef __linux__
     extern PACKET_PLUGIN* (*__PACKET_PLUGIN_LIST_START__)();
     extern PACKET_PLUGIN* (*__PACKET_PLUGIN_LIST_END__)();
@@ -30,6 +55,7 @@ int init_packet_plugin_list() {
         insert_data(&g_packet_plugin_list, (*func)());
     }
     return i;
+#endif
 }
 
 static int plugin_name_cmp(void* to_find, void* curr) {
